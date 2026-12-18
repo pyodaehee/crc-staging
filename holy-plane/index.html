@@ -9,10 +9,24 @@
 <meta name="theme-color" content="#f7f4ef">
 <link rel="icon" href="data:,">
 <title>Holy Plane · Private access</title>
+<script>
+'use strict';
+function consumeFragment(){
+ const value=location.hash.slice(1);
+ if(value){
+  try{history.replaceState(null,'',location.pathname+location.search)}
+  catch{location.replace(location.pathname+location.search);return ''}
+ }
+ return value
+}
+let startLink=consumeFragment();
+if(startLink)document.documentElement.classList.add('opening');
+</script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;color:#182132;background:#f7f4ef;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 [hidden]{display:none!important}
+html.opening main{visibility:hidden}
 main{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 16px}
 section{width:min(440px,100%);background:#fffdfb;border:1px solid #e2dbd2;border-radius:20px;padding:36px;box-shadow:0 12px 40px #42200d0c}
 header{display:flex;gap:13px;align-items:center;margin-bottom:32px}
@@ -58,30 +72,40 @@ iframe{display:block;position:fixed;inset:0;width:100%;height:100%;border:0;back
  let frame,epoch=0;
  if(window!==window.top){gate.hidden=true;return}
  if(!window.crypto?.subtle||!window.DecompressionStream){
+   startLink='';document.documentElement.classList.remove('opening');
    status.textContent='최신 Chrome, Edge 또는 Safari에서 HTTPS 주소로 열어주세요.';return
  }
  const reset=()=>{
    ++epoch;frame?.remove();frame=null;
+   document.documentElement.classList.remove('opening');
    field.value='';status.textContent='';gate.hidden=false;
    submit.disabled=field.disabled=false
  };
  window.addEventListener('pagehide',reset);
  window.addEventListener('pageshow',ev=>{if(ev.persisted)reset()});
  reset();
- form.addEventListener('submit',async e=>{
-  e.preventDefault();
+ async function openSession(input,fromLink){
   if(submit.disabled||frame)return;
-  let token=field.value.trim().replace(/[\s-]+/g,'').toUpperCase();
+  let token=input.trim().replace(/[\s-]+/g,'').toUpperCase();input='';
   field.value='';
-  if(!/^[0-9A-HJKMNP-TV-Z]{32}$/.test(token)){
+  if(fromLink&&!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(token)){
+   reset();status.textContent='전용 링크를 확인하거나 개인 접속 키를 입력해 주세요.';return
+  }
+  if(!fromLink&&!/^[0-9A-HJKMNP-TV-Z]{32}$/.test(token)){
    status.textContent='접속 키 32자리를 모두 입력해 주세요.';field.focus();return
   }
   const session=++epoch;
   submit.disabled=field.disabled=true;
   status.textContent='잠금을 해제하는 중입니다…';
   try{
-   const bytes=new TextEncoder().encode(token);token='';
-   const raw=await crypto.subtle.digest('SHA-256',bytes);bytes.fill(0);
+   const bytes=new TextEncoder().encode((fromLink?'HolyPlane/direct/v1/':'')+token);token='';
+   let raw=await crypto.subtle.digest('SHA-256',bytes);bytes.fill(0);
+   if(fromLink){
+    const wrap=Uint8Array.from(atob('UYcGFU5BPscu8F/Jl8taL3wfB+a3418eO3V4cUswSaq6M1FxM8DtkUa9TP6rR8TPsnhhq3jYcX/SbJhE'),c=>c.charCodeAt(0));
+    const linkKey=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+    new Uint8Array(raw).fill(0);
+    raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:wrap.subarray(0,12),tagLength:128},linkKey,wrap.subarray(12));
+   }
    const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
    new Uint8Array(raw).fill(0);
    const sealed=Uint8Array.from(atob(document.querySelector('#sealed').textContent.trim()),c=>c.charCodeAt(0));
@@ -93,12 +117,19 @@ iframe{display:block;position:fixed;inset:0;width:100%;height:100%;border:0;back
    frame.title='Holy Plane';
    frame.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
    frame.setAttribute('allow','fullscreen *');frame.allowFullscreen=true;
-   frame.srcdoc=html;gate.hidden=true;document.body.append(frame);frame.focus();
+   frame.srcdoc=html;gate.hidden=true;document.documentElement.classList.remove('opening');
+   document.body.append(frame);frame.focus();
   }catch(err){
    if(session!==epoch)return;
    reset();status.textContent=err.name==='OperationError'?'접속 키가 맞지 않습니다. 다시 입력해 주세요.':'파일을 열 수 없습니다. 페이지를 새로고침한 후 다시 시도해 주세요.';field.focus()
   }
- })
+ }
+ form.addEventListener('submit',e=>{e.preventDefault();openSession(field.value,false)});
+ window.addEventListener('hashchange',()=>{
+  const next=consumeFragment();
+  if(next&&!frame&&!submit.disabled)openSession(next,true);
+ });
+ if(startLink){openSession(startLink,true);startLink=''}
 })();
 </script>
 </body>
